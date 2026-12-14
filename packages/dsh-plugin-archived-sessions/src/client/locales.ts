@@ -118,7 +118,7 @@ export const en = {
 
 export type ArchivedSessionsKey = keyof typeof zh
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'archived-sessions': ArchivedSessionsKey
   }

@@ -26,6 +26,18 @@ function collectSources(dir: string, out: string[] = []): string[] {
 const sources = collectSources(SRC_ROOT).map(path => ({ path, text: readFileSync(path, 'utf8') }))
 const sectionSource = readFileSync(join(SRC_ROOT, 'client', 'ArchivedSessionsSection.tsx'), 'utf8')
 const clientIndexSource = readFileSync(join(SRC_ROOT, 'client', 'index.ts'), 'utf8')
+const localesSource = readFileSync(join(SRC_ROOT, 'client', 'locales.ts'), 'utf8')
+
+test('0.3 client slots contract uses the published /client declaration entry', () => {
+  const slotsPackageRoot = fileURLToPath(new URL('../node_modules/@deepseek-ai/dsh-client-ui-slots/', import.meta.url))
+  const slotsClientDeclaration = readFileSync(
+    join(slotsPackageRoot, 'lib', 'types', 'client', 'index.d.ts'),
+    'utf8',
+  )
+  assert.match(slotsClientDeclaration, /export interface LocaleNamespaceMap \{/)
+  assert.match(localesSource, /declare module '@deepseek-ai\/dsh-client-ui-slots\/client'/)
+  assert.match(clientIndexSource, /import type \{\} from '@deepseek-ai\/dsh-client-ui-slots\/client'/)
+})
 
 test('plugin code has 0 references to ctx.workspaces.restoreSession', () => {
   const hits = sources.filter(({ text }) => /restoreSession/.test(text))
