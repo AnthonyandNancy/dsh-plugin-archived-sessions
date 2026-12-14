@@ -121,7 +121,7 @@
     "build:client": "tsc -b tsconfig.build.client.json && tsdown --env.DSH_BUILD_FACE client",
     "check:typert": "node scripts/check-typert-contract.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.build.host.json && tsc --noEmit -p tsconfig.build.client.json",
-    "test": "tsc -b tsconfig.build.host.json && node --test tests/restore-adapter.test.ts tests/service.test.ts tests/session-log-delete.test.ts tests/store.test.ts tests/static.test.ts tests/typert-loader-contract.test.ts",
+    "test": "tsc -b tsconfig.build.host.json && node --test tests/restore-adapter.test.ts tests/service.test.ts tests/session-log-delete.test.ts tests/store.test.ts tests/static.test.ts tests/typert-loader-contract.test.ts tests/real-0.3-runtime.test.ts",
     "prepack": "pnpm install --config.node-linker=isolated && npm run build",
     "pack": "npm pack"
   },
