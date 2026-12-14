@@ -79,6 +79,7 @@ export type {
   TypertResourceReader,
   TypertResourceReaders,
   TypertResourceRegistry,
+  TypertResourceResolveInput,
   TypertSchema,
 } from '../lib/types/types.js'
 
