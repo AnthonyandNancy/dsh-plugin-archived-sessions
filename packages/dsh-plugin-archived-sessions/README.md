@@ -17,15 +17,26 @@ independent **归档会话** page under Settings.
 ## Requirements
 
 - DeepSeek Harness **>= 0.1.0-rc.6** for the existing capability-probing paths;
-  the current release is explicitly verified against DSH **0.2.1-rc.1 and later
-  0.2.1 prereleases** (including `0.2.1-rc.2`). The exact accepted versions are
-  declared by `peerDependencies`; DSH 0.2.1 prereleases satisfy the existing
-  `^0.1.7-rc.1 || ^0.2.0-rc.1` range when the runtime evaluates prereleases.
+  the older `0.1.7-rc.1` / `0.2.x` capability support remains covered by the
+  declared peer ranges and existing compatibility tests. DSH **0.3.0-rc.1** has
+  verified dependency resolution, the official Host Typert loader, the synced
+  protocol artifact, the Client declaration surface, and focused runtime and
+  lifecycle tests. Stable DSH **0.3.0** has not been verified. Full 0.3 Web-shell
+  boot is not claimed. The exact accepted versions are declared by
+  `peerDependencies`.
   The plugin never hard-requires a specific runtime capability:
   the Host capability-detects every destructive path at startup and degrades
   gracefully.
 - The host must provide the official Typert Remote runtime and the shared web
   client modules listed in `peerDependencies`.
+
+The 0.3.0-rc.1 checks cover published API, dependency resolution, protocol
+artifacts, official Host loader materialization, Client declarations, and
+focused tests. A complete Web-shell boot is not runnable in this checkout. No
+concrete JSONL backend package exists in the lockfile or installed dependency
+graph, so concrete JSONL backend behavior is not verified here. The deletion
+safety limits below remain the intended behavior documented by the current
+fixtures; this does not claim that official backend semantics passed.
 
 ### Restore capability matrix
 
@@ -44,20 +55,20 @@ workspace `sessionIds` accounting and order intact.
 
 ### Delete capability matrix
 
-**DSH ships no session-deletion API in any released version.** The persistence
-seam is `create` / `open` / `stat` / `list` / `flush`, and the shipped JSONL
-backend documents that its logs accumulate under the root "until removed
-externally". Permanently deleting a session therefore means the Host removes
-the durable log artifacts itself.
+**DSH ships no session-deletion API in any released version covered here.**
+The persistence seam is `create` / `open` / `stat` / `list` / `flush`.
+Permanently deleting a session therefore means the Host removes the durable log
+artifacts itself when the runtime supplies the required backend surface. The
+concrete JSONL backend behavior is pending verification in this checkout.
 
 | Runtime | Detection | Delete path |
 | --- | --- | --- |
-| DSH 0.1.7+ JSONL backend | `sessionPersistence.listArtifacts` is a function | Authoritative path from the backend's own listing; the Host removes every canonical log generation of that session |
+| Runtime with a JSONL backend exposing `listArtifacts` | `sessionPersistence.listArtifacts` is a function | Authoritative path from the backend's own listing; the Host removes every canonical log generation of that session |
 | Runtime with only `sessionPersistence.locate` | `listArtifacts` absent, `locate` present | Path derived from the stored header |
 | Any other runtime | neither | `unsupported`: both delete actions are disabled in the UI and the Host answers `delete-unsupported` / `workspace-delete-unsupported` |
 
-Removal is deliberately narrow, because the backend reopens a session's log by
-path on every append:
+When the backend exposes these artifact operations, removal is deliberately
+narrow because the backend reopens a session's log by path on every append:
 
 - Only artifacts **inside the backend's own root** are touched; every resolved
   path is fenced by a resolved-root prefix check before anything is removed.
@@ -141,6 +152,11 @@ pnpm install
 pnpm --filter dsh-plugin-archived-sessions run build:host
 pnpm --filter dsh-plugin-archived-sessions run build:client
 ```
+
+The package test and build commands use the checked-in 0.3.0-rc.1 dependency
+graph. In this checkout, Host compilation is blocked by the vendored Cordis
+4.0.1 package resolving alongside the installed 0.3 graph's Cordis 4.2.0
+types; no vendor package is modified as part of compatibility verification.
 
 ## License
 
