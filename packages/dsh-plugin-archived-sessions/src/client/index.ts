@@ -129,7 +129,16 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => {
     let disposed = false
     let remoteDisposer: (() => Promise<void>) | undefined
-    let child: { dispose(): void } | undefined
+    let remoteDisposed = false
+    let child: { dispose(): Promise<void> } | undefined
+
+    const disposeMountedRemote = async (): Promise<void> => {
+      const disposer = remoteDisposer
+      if (disposer === undefined || remoteDisposed) return
+      remoteDisposer = undefined
+      remoteDisposed = true
+      await disposer()
+    }
 
     const mount = async (): Promise<void> => {
       try {
@@ -141,6 +150,9 @@ export function apply(ctx: ClientContext): void {
         remoteDisposer = disposer
         child = ctx.plugin(ArchivedSessionsSectionPlugin)
       } catch (error: unknown) {
+        await disposeMountedRemote().catch(disposeError => {
+          console.error('archived-sessions: failed to dispose Remote contribution', disposeError)
+        })
         // Keep the original assembly error in the developer console. The UI
         // action mapping handles end-user errors separately and never exposes
         // Typert fallback/withdrawal internals in a settings row.
@@ -149,13 +161,17 @@ export function apply(ctx: ClientContext): void {
     }
     void mount()
 
-    return () => {
+    return async () => {
       disposed = true
-      child?.dispose()
-      const disposer = remoteDisposer
-      if (disposer !== undefined) void disposer().catch(error => {
-        console.error('archived-sessions: failed to dispose Remote contribution', error)
-      })
+      const currentChild = child
+      child = undefined
+      try {
+        await currentChild?.dispose()
+      } finally {
+        await disposeMountedRemote().catch(error => {
+          console.error('archived-sessions: failed to dispose Remote contribution', error)
+        })
+      }
     }
   }, 'archived-sessions: remote and settings lifecycle')
 }

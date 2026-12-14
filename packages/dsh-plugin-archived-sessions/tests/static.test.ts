@@ -70,7 +70,17 @@ test('Remote contribution has one client lifecycle owner', () => {
   assert.equal([...clientIndexSource.matchAll(/\$mount\(remote\)/g)].length, 1)
   assert.match(clientIndexSource, /const disposer = await ctx\.remote\.\$mount\(remote\)/)
   assert.match(clientIndexSource, /if \(disposed\) \{[\s\S]*await disposer\(\)/)
-  assert.match(clientIndexSource, /const disposer = remoteDisposer[\s\S]*void disposer\(\)\.catch/)
+  assert.match(clientIndexSource, /const disposeMountedRemote = async \(\): Promise<void> =>/)
+})
+
+test('Remote cleanup awaits child disposal before removing the namespace', () => {
+  assert.match(clientIndexSource, /let child: \{ dispose\(\): Promise<void> \} \| undefined/)
+  assert.match(clientIndexSource, /return async \(\) => \{[\s\S]*await currentChild\?\.dispose\(\)[\s\S]*await disposeMountedRemote\(\)/)
+})
+
+test('Remote mount rolls back exactly once when child creation throws', () => {
+  assert.match(clientIndexSource, /const disposeMountedRemote = async \(\): Promise<void> => \{[\s\S]*remoteDisposer = undefined/)
+  assert.match(clientIndexSource, /child = ctx\.plugin\(ArchivedSessionsSectionPlugin\)[\s\S]*catch \(error: unknown\) \{[\s\S]*await disposeMountedRemote\(\)/)
 })
 
 test('no startup hard-fail on missing unarchiveSession / restoreSession', () => {
