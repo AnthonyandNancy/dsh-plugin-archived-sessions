@@ -60,10 +60,13 @@
     "lib/client.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
+    "lib/typert.host.d.ts.map",
     "lib/typert.remote-client.js",
     "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"

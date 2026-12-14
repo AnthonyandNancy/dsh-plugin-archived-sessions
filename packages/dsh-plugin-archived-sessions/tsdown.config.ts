@@ -2,17 +2,13 @@ import { defineConfig } from 'tsdown'
 import { typertPlugin } from '@deepseek-ai/dsh-typert-generator/tsdown'
 
 /**
- * Module specifiers the 0.1.7 web shell freezes into its shared module table.
+ * Module specifiers the 0.3 web shell exposes through its shared module table.
  *
- * The shell bundle (`@deepseek-ai/dsh-web-frontend`) registers `@deepseek-ai/cordis`,
- * `@deepseek-ai/dsh-client-store`, `@deepseek-ai/dsh-client-ui-dockkit`,
- * `@deepseek-ai/dsh-client-ui-primitives` and `@deepseek-ai/dsh-client-ui-slots`
- * (plus the React family); every other package a Client half needs is loaded as its
- * own `dsh.client` module and reached either through the plugin's own `dsh.client`
- * `inject` list or through an `external` entry of the package that owns it. The
- * retired `dsh-client-runtime` / `dsh-client-web-react` are gone from 0.1.7: client
- * plugins now type against the Cordis `Context` and pull the client services in
- * through the packages that own them.
+ * The shell seeds `@deepseek-ai/cordis`, `zod`, and
+ * `@deepseek-ai/dsh-client-store`. The immediate `ui-react` row provides the
+ * React family and `@tanstack/react-virtual`; the other immediate UI rows
+ * register the three UI package names below. `remote-info` is intentionally
+ * bundled because it is not in the published 0.3 table.
  */
 const PLATFORM_MODULES = [
   'react',
@@ -20,6 +16,7 @@ const PLATFORM_MODULES = [
   'react-dom',
   'react-dom/client',
   '@deepseek-ai/cordis',
+  '@tanstack/react-virtual',
   '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-dockkit',
   '@deepseek-ai/dsh-client-ui-primitives',

@@ -22,7 +22,10 @@
     "packages/dsh-plugin-archived-sessions/lib/typert.remote-client.js",
     "packages/dsh-plugin-archived-sessions/lib/typert.remote-client.d.ts",
     "packages/dsh-plugin-archived-sessions/lib/types/**/*.js",
-    "packages/dsh-plugin-archived-sessions/lib/types/**/*.d.ts"
+    "packages/dsh-plugin-archived-sessions/lib/types/**/*.d.ts",
+    "packages/dsh-plugin-archived-sessions/lib/types/**/*.d.ts.map",
+    "packages/dsh-plugin-archived-sessions/lib/typert.host.d.ts.map",
+    "packages/dsh-plugin-archived-sessions/lib/typert.remote-client.d.ts.map"
   ],
   "scripts": {
     "build": "npm run build:host && npm run build:client",
