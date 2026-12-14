@@ -91,6 +91,9 @@ importers:
       '@deepseek-ai/dsh-session-persistence':
         specifier: 0.3.0-rc.1
         version: 0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-session@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-llm@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-error@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis))))(@deepseek-ai/dsh-timeout@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
+      '@deepseek-ai/dsh-typert-loader':
+        specifier: 0.3.0-rc.1
+        version: 0.3.0-rc.1(@deepseek-ai/cordis-plugin-loader@1.2.0(@deepseek-ai/cordis@vendor+cordis)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-typert-registry@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis))
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:^
         version: link:../dsh-typert-protocol
@@ -665,6 +668,13 @@ packages:
     resolution: {integrity: sha512-/3IOex7jfvD9NERSeiWziN5j3jB5Kd1palTk248jGM2s9aJ+5pFWa45pcU1ksdQ9g8DkOX12wsoMsKIvmHPDiA==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.0
+
+  '@deepseek-ai/dsh-typert-loader@0.3.0-rc.1':
+    resolution: {integrity: sha512-rbnMaOyg9UbN/XZWAE518AT5DiIA6/N0Gf7og13tznSD0oguXopUzKEotsvUgZYkZIbrML1NemZkigMjOBu0nw==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.0
+      '@deepseek-ai/cordis-plugin-loader': ~1.2.0
+      '@deepseek-ai/dsh-typert-registry': 0.3.0-rc.1
 
   '@deepseek-ai/dsh-typert-registry@0.3.0-rc.1':
     resolution: {integrity: sha512-aCZdug7s5vNR1+ZTK14w1lIukTrKVQsGOr+LZ8DC746VFksLjZsAm2qgLdVHwxo3egcvMlg5mVvWy/7TU+Eoxw==}
@@ -1900,6 +1910,13 @@ snapshots:
       '@deepseek-ai/cordis': 4.2.0(@deepseek-ai/cordis-plugin-loader@1.2.0)
       '@jridgewell/gen-mapping': 0.3.13
       typescript: 6.0.3
+
+  '@deepseek-ai/dsh-typert-loader@0.3.0-rc.1(@deepseek-ai/cordis-plugin-loader@1.2.0(@deepseek-ai/cordis@vendor+cordis)(node-addon-require-builtin@0.1.10))(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-typert-registry@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis))':
+    dependencies:
+      '@deepseek-ai/cordis': link:vendor/cordis
+      '@deepseek-ai/cordis-plugin-loader': 1.2.0(@deepseek-ai/cordis@vendor+cordis)(node-addon-require-builtin@0.1.10)
+      '@deepseek-ai/dsh-typert-registry': 0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis)
+      '@deepseek-ai/schemastery': 3.20.0
 
   '@deepseek-ai/dsh-typert-registry@0.3.0-rc.1(@deepseek-ai/cordis@vendor+cordis)':
     dependencies:

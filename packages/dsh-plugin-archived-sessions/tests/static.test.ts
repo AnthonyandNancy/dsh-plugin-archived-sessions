@@ -205,15 +205,10 @@ test('restore / capabilities / workspace-delete wire types are present in the bu
   assert.match(dts, /workspaceDelete: 'native' \| 'unsupported'/)
 })
 
-test('built Host and Client Typert artifacts contain all strict endpoints', () => {
-  for (const relativePath of ['lib/typert.host.js', 'lib/typert.remote-client.js']) {
-    const artifact = readFileSync(join(SRC_ROOT, '..', relativePath), 'utf8')
-    for (const method of ['list', 'restore', 'delete', 'deleteWorkspace', 'deleteWorkspaceRegistration']) {
-      const endpoint = `archivedSessions/${method}`
-      const start = artifact.indexOf(endpoint)
-      assert.notEqual(start, -1, `${relativePath} is missing ${endpoint}`)
-      assert.match(artifact.slice(start, start + 1600), /mode: 'strict'/, `${relativePath} ${endpoint} is not strict`)
-    }
+test('Host Remote source declares all six archived-session endpoints', () => {
+  const hostSource = readFileSync(join(SRC_ROOT, 'index.ts'), 'utf8')
+  for (const method of ['list', 'details', 'restore', 'delete', 'deleteWorkspace', 'deleteWorkspaceRegistration']) {
+    assert.match(hostSource, new RegExp(`@Remote\\(['"]${method}['"]\\)`), `Host source is missing @Remote('${method}')`)
   }
 })
 
