@@ -124,6 +124,7 @@ function verifyEndpoints(endpoints, relativePath) {
 }
 
 function materializeCodec(codec, subject) {
+  requireContract(codec !== undefined && codec !== null, 'old schema', `${subject} has no codec`)
   requireContract(codec && codec.mode === 'strict', 'old schema', `${subject} is not a strict 0.3 codec`)
   requireContract(typeof codec.create === 'function', 'old schema', `${subject} has no create() factory`)
   let schema
@@ -150,7 +151,7 @@ function verifyDescriptor(descriptor, endpoint, relativePath, { host }) {
   for (const parameter of descriptor.parameters) {
     materializeCodec(parameter.codec, `${subject} parameter ${parameter.name}`)
     verifyCodecProjection(parameter.codec, `${subject} parameter ${parameter.name}`)
-    if (!host && parameter.strictCodec !== undefined) {
+    if (host || parameter.strictCodec !== undefined) {
       materializeCodec(parameter.strictCodec, `${subject} strict parameter ${parameter.name}`)
       verifyCodecProjection(parameter.strictCodec, `${subject} strict parameter ${parameter.name}`)
     }
