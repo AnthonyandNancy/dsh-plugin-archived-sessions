@@ -46,6 +46,9 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ArchiveCompatibilityAdapter } from './host/compat/restore.ts'
 import { SessionLogDeleter } from './host/session-log.ts'
 import { WorkspaceRegistrationDeleter } from './host/workspace-registration.ts'
+import { ArchiveTimeStore } from './host/archive-time-store.ts'
+import { CleanupSettingsStore } from './host/cleanup-settings.ts'
+import { AutoCleanupScheduler } from './host/auto-cleanup.ts'
 import type {
   ArchivedSessionDeleteRequest,
   ArchivedSessionDeleteValue,
@@ -57,6 +60,10 @@ import type {
   ArchivedSessionsCapabilities,
   ArchivedSessionsDetailsRequest,
   ArchivedSessionsDetailsResult,
+  AutoCleanupRunSummary,
+  AutoCleanupSettingsPatch,
+  AutoCleanupSettingsUpdateValue,
+  AutoCleanupSettingsView,
 } from './types.ts'
 import type { ArchivedSessionRunningError } from './types.ts'
 import type {
@@ -312,6 +319,19 @@ function item(
 }
 
 /**
+ * Wire view of one cleanup run: no per-session diagnostics cross the Remote.
+ */
+function summaryView(summary: AutoCleanupRunSummary): AutoCleanupRunSummary {
+  return {
+    startedAt: summary.startedAt,
+    finishedAt: summary.finishedAt,
+    deleted: summary.deleted,
+    skipped: summary.skipped,
+    failed: summary.failed,
+  }
+}
+
+/**
  * Host Remote service for the archived-sessions manager.
  */
 export class ArchivedSessionsService extends TypertRemoteService {
@@ -320,6 +340,10 @@ export class ArchivedSessionsService extends TypertRemoteService {
   private readonly archiveAdapter: ArchiveCompatibilityAdapter
   private readonly sessionLogs: SessionLogDeleter
   private readonly workspaceRegistrations: WorkspaceRegistrationDeleter
+  private readonly archiveTimes: ArchiveTimeStore
+  private readonly cleanupSettings: CleanupSettingsStore
+  private readonly cleanupScheduler: AutoCleanupScheduler
+  private cleanupReady: Promise<void>
 
   constructor(ctx: Context) {
     // No startup capability gate: every destructive path is capability-detected
@@ -341,6 +365,104 @@ export class ArchivedSessionsService extends TypertRemoteService {
         : {}),
     })
     this.workspaceRegistrations = new WorkspaceRegistrationDeleter(ctx.workspaceRegistry)
+    this.archiveTimes = new ArchiveTimeStore(ctx)
+    this.cleanupSettings = new CleanupSettingsStore(ctx)
+    this.cleanupScheduler = new AutoCleanupScheduler({
+      settings: this.cleanupSettings,
+      archiveTimes: this.archiveTimes,
+      archivedSessionIds: () => ctx.workspaceRegistry.archivedSessionIds as readonly string[],
+      isLive: sessionId => ctx.sessions.get(SessionId(sessionId)) !== undefined,
+      isRunning: sessionId => ctx.agents.get(SessionId(sessionId))?.status === 'running',
+      deleteSession: async sessionId => { await this.deleteOne(SessionId(sessionId)) },
+      logger: ctx.logger,
+    })
+    this.cleanupReady = this.initializeCleanupRuntime()
+  }
+
+  /**
+   * Load optional durable stores, register archive-event bookkeeping, start the
+   * scheduler and register teardown. Every step is optional and failure
+   * tolerant: a runtime without storage-domain or without archive events still
+   * runs the existing list/restore/delete surface unchanged.
+   */
+  private async initializeCleanupRuntime(): Promise<void> {
+    const ctx = this.ctx as unknown as {
+      on?(name: string, listener: (request: { sessionId: unknown }) => void): (() => void) | undefined
+      effect?(execute: () => () => void, label?: string): unknown
+      logger?: { warn(...args: unknown[]): void }
+    }
+    try {
+      await Promise.all([this.archiveTimes.open(), this.cleanupSettings.open()])
+    } catch (error: unknown) {
+      ctx.logger?.warn?.(`archived-sessions: optional cleanup storage failed to open: ${String(error)}`)
+    }
+    try {
+      if (typeof ctx.on === 'function') {
+        ctx.on('workspace/session-archived', (request) => {
+          const sessionId = String(request?.sessionId ?? '')
+          if (sessionId === '') return
+          void this.archiveTimes.recordArchived(sessionId)
+        })
+        ctx.on('workspace/session-unarchiving', (request) => {
+          const sessionId = String(request?.sessionId ?? '')
+          if (sessionId === '') return
+          void this.archiveTimes.forget(sessionId)
+        })
+      }
+    } catch (error: unknown) {
+      ctx.logger?.warn?.(`archived-sessions: archive timestamp events unavailable: ${String(error)}`)
+    }
+    try {
+      this.cleanupScheduler.start()
+    } catch (error: unknown) {
+      ctx.logger?.warn?.(`archived-sessions: auto-cleanup scheduler failed to start: ${String(error)}`)
+    }
+    try {
+      if (typeof ctx.effect === 'function') {
+        ctx.effect(() => () => {
+          this.cleanupScheduler.stop()
+          void this.archiveTimes.close()
+          void this.cleanupSettings.close()
+        }, 'archived-sessions: auto-cleanup teardown')
+      }
+    } catch (error: unknown) {
+      ctx.logger?.warn?.(`archived-sessions: auto-cleanup teardown could not be registered: ${String(error)}`)
+    }
+  }
+
+  /** Snapshot the auto-cleanup view exposed to the Settings page. */
+  private cleanupView(): AutoCleanupSettingsView {
+    const snapshot = this.cleanupSettings.snapshot()
+    const nextRunAt = this.cleanupScheduler.nextRunAt
+    const lastRun = this.cleanupScheduler.lastRun
+    return {
+      settings: snapshot.settings,
+      persistent: snapshot.persistent,
+      ...(nextRunAt === undefined ? {} : { nextRunAt }),
+      ...(lastRun === undefined ? {} : { lastRun: summaryView(lastRun) }),
+      archiveTimes: this.archiveTimes.isPersistent() ? 'persistent' : 'memory',
+    }
+  }
+
+  /** Read the current auto-cleanup settings and scheduling state. */
+  @Remote('getCleanupSettings')
+  async getCleanupSettings(): Promise<AutoCleanupSettingsView> {
+    await this.cleanupReady
+    return this.cleanupView()
+  }
+
+  /**
+   * Validate, persist and apply a partial auto-cleanup update. Invalid input
+   * returns a named domain result instead of overwriting the stored value.
+   */
+  @Remote('updateCleanupSettings')
+  async updateCleanupSettings(request: AutoCleanupSettingsPatch): Promise<AutoCleanupSettingsUpdateValue> {
+    await this.cleanupReady
+    const result = await this.cleanupSettings.update(request ?? {})
+    if (!result.ok) {
+      return { code: 'cleanup-settings-invalid', message: result.message }
+    }
+    return this.cleanupView()
   }
 
   /** List all currently archived sessions with display metadata. */
@@ -517,6 +639,13 @@ export class ArchivedSessionsService extends TypertRemoteService {
       }
     }
     await this.archiveAdapter.restore(sessionId)
+    try {
+      await this.archiveTimes.forget(sessionId)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(
+        `archived-sessions: restored session "${sessionId}" could not clear its archive timestamp: ${String(error)}`,
+      )
+    }
     return { restored: true }
   }
 
@@ -614,6 +743,8 @@ export class ArchivedSessionsService extends TypertRemoteService {
         `archived-sessions: deleted session "${sessionId}" could not be removed from the archive set: ${String(error)}`,
       )
     }
+
+    await this.archiveTimes.forget(sessionId as string)
   }
 
   /**

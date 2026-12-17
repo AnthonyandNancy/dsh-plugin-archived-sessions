@@ -8,11 +8,46 @@
  */
 
 import { useSyncExternalStore, useState, useEffect, useMemo, type CSSProperties } from 'react'
-import { Button, Input, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ArchivedSessionItem } from '../types.ts'
+import { Button, Input, RiskConfirmation, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ArchivedSessionItem, AutoCleanupAgeDays } from '../types.ts'
 import type { ArchivedSessionsStore } from './store.ts'
 import type { ArchivedSessionsKey } from './locales.ts'
 import { groupByWorkspace, type ArchivedGroup } from './groupByWorkspace.ts'
+
+/** Max-age choices accepted by the Host settings validator. */
+const AUTO_CLEANUP_AGE_CHOICES: readonly AutoCleanupAgeDays[] = [1, 3, 7, 14, 30, 60, 120]
+
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/u
+
+const cleanupCardStyle: CSSProperties = {
+  border: '1px solid var(--dsw-alias-divider)',
+  borderRadius: '8px',
+  padding: '12px 14px',
+  marginBottom: '16px',
+}
+
+const cleanupRowStyle: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '10px',
+  marginTop: '10px',
+}
+
+const cleanupLabelStyle: CSSProperties = {
+  fontSize: '13px',
+  color: 'var(--dsw-alias-text-secondary)',
+}
+
+const cleanupSelectStyle: CSSProperties = {
+  font: 'inherit',
+  fontSize: '13px',
+  color: 'var(--dsw-alias-text-primary)',
+  background: 'transparent',
+  border: '1px solid var(--dsw-alias-divider)',
+  borderRadius: '6px',
+  padding: '4px 8px',
+}
 
 export interface ArchivedSessionsSectionProps {
   /** Close the Settings panel (owned by the shell). Kept because the shell supplies it to every section. */
@@ -169,6 +204,50 @@ export function ArchivedSessionsSection({
 
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set())
   const [visibleCounts, setVisibleCounts] = useState<Map<string, number>>(() => new Map())
+
+  // Auto-cleanup form draft. Kept local so background list refreshes never
+  // overwrite what the user is editing; it is copied from / synced back to the
+  // store only after a Host load or accepted save.
+  const [cleanupEnabled, setCleanupEnabled] = useState(false)
+  const [cleanupTime, setCleanupTime] = useState('03:00')
+  const [cleanupDays, setCleanupDays] = useState<AutoCleanupAgeDays>(30)
+  const [cleanupDirty, setCleanupDirty] = useState(false)
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null)
+  const [cleanupLocalError, setCleanupLocalError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const settings = state.cleanupSettings
+    if (settings === null || cleanupDirty) return
+    setCleanupEnabled(settings.enabled)
+    setCleanupTime(settings.dailyTime)
+    setCleanupDays(settings.maxAgeDays)
+  }, [state.cleanupSettings, cleanupDirty])
+
+  const handleCleanupSave = (): void => {
+    setCleanupNotice(null)
+    setCleanupLocalError(null)
+    if (!TIME_PATTERN.test(cleanupTime)) {
+      setCleanupLocalError(t('autoCleanupInvalidTime'))
+      return
+    }
+    if (!AUTO_CLEANUP_AGE_CHOICES.includes(cleanupDays)) {
+      setCleanupLocalError(t('autoCleanupInvalidDays'))
+      return
+    }
+    void (async () => {
+      try {
+        await store.saveCleanupSettings({
+          enabled: cleanupEnabled,
+          dailyTime: cleanupTime,
+          maxAgeDays: cleanupDays,
+        })
+        setCleanupDirty(false)
+        setCleanupNotice(t('autoCleanupSaved'))
+      } catch {
+        setCleanupLocalError(t('autoCleanupSaveFailed'))
+      }
+    })()
+  }
 
   const toggleGroup = (key: string): void => {
     // Do not modify expanded state during search — search temporarily overrides
@@ -377,6 +456,117 @@ export function ArchivedSessionsSection({
       <p style={{ margin: '0 0 16px', color: 'var(--dsw-alias-text-secondary)', fontSize: '13px' }}>
         {t('subtitle')}
       </p>
+
+      <section style={cleanupCardStyle} aria-label={t('autoCleanupTitle')}>
+        <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--dsw-alias-text-primary)' }}>
+          {t('autoCleanupTitle')}
+        </h3>
+        <p style={{ margin: '4px 0 0', color: 'var(--dsw-alias-text-secondary)', fontSize: '12px' }}>
+          {t('autoCleanupDescription')}
+        </p>
+        {state.cleanupStatus === 'unavailable' && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' }}>
+            {t('autoCleanupUnavailable')}
+          </p>
+        )}
+        {state.cleanupStatus === 'ready' && !state.cleanupPersistent && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' }}>
+            {t('autoCleanupNotPersistent')}
+          </p>
+        )}
+        {state.cleanupStatus === 'ready' && state.cleanupPersistent && !state.archiveTimesPersistent && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' }}>
+            {t('autoCleanupArchiveTimesMemory')}
+          </p>
+        )}
+        <div style={cleanupRowStyle}>
+          <Switch
+            checked={cleanupEnabled}
+            onChange={(next) => {
+              setCleanupEnabled(next)
+              setCleanupDirty(true)
+              setCleanupNotice(null)
+            }}
+            label={t('autoCleanupEnabled')}
+            disabled={state.cleanupStatus !== 'ready' || state.cleanupSaving}
+          />
+          <span style={cleanupLabelStyle}>{t('autoCleanupEnabled')}</span>
+        </div>
+        <div style={cleanupRowStyle}>
+          <label style={cleanupLabelStyle} htmlFor="archived-sessions-cleanup-time">
+            {t('autoCleanupTime')}
+          </label>
+          <Input
+            id="archived-sessions-cleanup-time"
+            type="time"
+            value={cleanupTime}
+            disabled={state.cleanupStatus !== 'ready' || state.cleanupSaving}
+            onChange={(event) => {
+              setCleanupTime(event.currentTarget.value)
+              setCleanupDirty(true)
+              setCleanupNotice(null)
+            }}
+            style={{ width: '110px' }}
+          />
+        </div>
+        <div style={cleanupRowStyle}>
+          <label style={cleanupLabelStyle} htmlFor="archived-sessions-cleanup-days">
+            {t('autoCleanupDays')}
+          </label>
+          <select
+            id="archived-sessions-cleanup-days"
+            style={cleanupSelectStyle}
+            value={String(cleanupDays)}
+            disabled={state.cleanupStatus !== 'ready' || state.cleanupSaving}
+            onChange={(event) => {
+              setCleanupDays(Number(event.currentTarget.value) as AutoCleanupAgeDays)
+              setCleanupDirty(true)
+              setCleanupNotice(null)
+            }}
+          >
+            {AUTO_CLEANUP_AGE_CHOICES.map(days => (
+              <option key={days} value={String(days)}>{days} {t('autoCleanupDaysUnit')}</option>
+            ))}
+          </select>
+        </div>
+        <div style={cleanupRowStyle}>
+          <Button
+            variant="primary"
+            disabled={state.cleanupStatus !== 'ready' || state.cleanupSaving || !cleanupDirty}
+            onClick={handleCleanupSave}
+          >
+            {state.cleanupSaving ? t('autoCleanupSaving') : t('autoCleanupSave')}
+          </Button>
+          {state.nextCleanupAt !== null && state.cleanupSettings?.enabled === true && (
+            <span style={cleanupLabelStyle}>
+              {t('autoCleanupNextRun').replace('{time}', formatTime(state.nextCleanupAt))}
+            </span>
+          )}
+          {state.cleanupStatus === 'ready' && (state.nextCleanupAt === null || state.cleanupSettings?.enabled !== true) && (
+            <span style={cleanupLabelStyle}>{t('autoCleanupNotScheduled')}</span>
+          )}
+        </div>
+        {!cleanupEnabled && state.cleanupStatus === 'ready' && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-text-secondary)', fontSize: '12px' }}>
+            {t('autoCleanupDisabledHint')}
+          </p>
+        )}
+        {cleanupLocalError !== null && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' }}>
+            {cleanupLocalError}
+          </p>
+        )}
+        {cleanupNotice !== null && cleanupLocalError === null && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-text-secondary)', fontSize: '12px' }}>
+            {cleanupNotice}
+          </p>
+        )}
+        {state.cleanupStatus === 'error' && state.cleanupError !== null && (
+          <p style={{ margin: '8px 0 0', color: 'var(--dsw-alias-state-error-primary)', fontSize: '12px' }}>
+            {state.cleanupError}
+          </p>
+        )}
+      </section>
 
       <div style={toolbarStyle}>
         <div style={{ flex: 1 }}>

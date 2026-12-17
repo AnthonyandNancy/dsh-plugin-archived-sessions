@@ -253,3 +253,53 @@ export interface ArchivedSessionUnsupportedError {
 export type ArchivedSessionRestoreValue =
   | ArchivedSessionRestoreResult
   | ArchivedSessionUnsupportedError
+
+/** Supported max archived ages (days) for automatic cleanup. */
+export type AutoCleanupAgeDays = 1 | 3 | 7 | 14 | 30 | 60 | 120
+
+/** Durable auto-cleanup configuration edited from the Settings page. */
+export interface AutoCleanupSettings {
+  readonly enabled: boolean
+  /** Local 24-hour clock time in `HH:mm` format. */
+  readonly dailyTime: string
+  /** Only sessions archived at least this many days ago are eligible. */
+  readonly maxAgeDays: AutoCleanupAgeDays
+}
+
+/** Partial settings update accepted by the Host. */
+export interface AutoCleanupSettingsPatch {
+  readonly enabled?: boolean
+  readonly dailyTime?: string
+  readonly maxAgeDays?: number
+}
+
+/** Summary of the most recent completed cleanup run. */
+export interface AutoCleanupRunSummary {
+  readonly startedAt: number
+  readonly finishedAt: number
+  readonly deleted: number
+  readonly skipped: number
+  readonly failed: number
+}
+
+/** Settings-page view of auto-cleanup state and scheduling. */
+export interface AutoCleanupSettingsView {
+  readonly settings: AutoCleanupSettings
+  /** False when this runtime has no durable store; settings are process-local. */
+  readonly persistent: boolean
+  /** Next scheduled cleanup instant (epoch ms), absent while disabled/unscheduled. */
+  readonly nextRunAt?: number
+  /** Last completed run, when one has happened in this process. */
+  readonly lastRun?: AutoCleanupRunSummary
+  /** Whether archived timestamps are persisted on this runtime. */
+  readonly archiveTimes: 'persistent' | 'memory'
+}
+
+export interface AutoCleanupSettingsInvalidError {
+  readonly code: 'cleanup-settings-invalid'
+  readonly message: string
+}
+
+export type AutoCleanupSettingsUpdateValue =
+  | AutoCleanupSettingsView
+  | AutoCleanupSettingsInvalidError

@@ -961,3 +961,71 @@ test('clearing a group and removing its registration stay independent actions', 
   assert.deepEqual(second.state.archivedSessionIds, ['a-2'])
   assert.deepEqual(state.archivedSessionIds, [])
 })
+
+test('cleanup settings: service exposes default disabled settings without storage capability', async () => {
+  const { ctx } = makeRc6Context()
+  const service = startService(ctx)
+  const view = await service.getCleanupSettings()
+  assert.equal(view.settings.enabled, false)
+  assert.equal(view.settings.dailyTime, '03:00')
+  assert.equal(view.settings.maxAgeDays, 30)
+  assert.equal(view.persistent, false)
+  assert.equal(view.archiveTimes, 'memory')
+})
+
+test('cleanup settings: update validates input, persists in memory, and reports next run when enabled', async () => {
+  const { ctx } = makeRc6Context()
+  const service = startService(ctx)
+
+  const invalid = await service.updateCleanupSettings({ dailyTime: '25:00' })
+  assert.equal('code' in invalid, true)
+  assert.equal(invalid.code, 'cleanup-settings-invalid')
+  assert.equal((await service.getCleanupSettings()).settings.dailyTime, '03:00')
+
+  const updated = await service.updateCleanupSettings({
+    enabled: true,
+    dailyTime: '04:30',
+    maxAgeDays: 7,
+  })
+  assert.equal('code' in updated, false)
+  if ('settings' in updated) {
+    assert.deepEqual(updated.settings, { enabled: true, dailyTime: '04:30', maxAgeDays: 7 })
+    assert.equal(typeof updated.nextRunAt, 'number')
+  }
+  // The fake context has no effect lifecycle; stop the real timer explicitly.
+  const scheduler = (service as unknown as { cleanupScheduler: { stop(): void } }).cleanupScheduler
+  scheduler.stop()
+})
+
+test('cleanup settings: invalid max age is rejected and does not overwrite the accepted value', async () => {
+  const { ctx } = makeRc6Context()
+  const service = startService(ctx)
+  const accepted = await service.updateCleanupSettings({ maxAgeDays: 14 })
+  assert.equal('settings' in accepted, true)
+  const rejected = await service.updateCleanupSettings({ maxAgeDays: 2 })
+  assert.equal('code' in rejected, true)
+  assert.equal((await service.getCleanupSettings()).settings.maxAgeDays, 14)
+})
+
+test('archive events: workspace/session-archived records the timestamp and unarchiving clears it', async () => {
+  const { ctx, state } = makeRc6Context({ archivedSessionIds: [] })
+  const listeners = new Map<string, (request: { sessionId: unknown }) => void>()
+  const extended = ctx as unknown as {
+    on(name: string, listener: (request: { sessionId: unknown }) => void): void
+  }
+  extended.on = (name, listener) => { listeners.set(name, listener) }
+  writeSessionLog('x-1')
+  state.archivedSessionIds.push('x-1')
+  const service = startService(ctx)
+  const scheduler = (service as unknown as {
+    archiveTimes: { get(id: string): number | undefined }
+    cleanupReady: Promise<void>
+  })
+  await scheduler.cleanupReady
+  listeners.get('workspace/session-archived')?.({ sessionId: 'x-1' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(typeof scheduler.archiveTimes.get('x-1'), 'number')
+  listeners.get('workspace/session-unarchiving')?.({ sessionId: 'x-1' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(scheduler.archiveTimes.get('x-1'), undefined)
+})

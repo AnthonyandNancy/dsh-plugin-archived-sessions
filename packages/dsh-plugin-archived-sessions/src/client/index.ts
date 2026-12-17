@@ -34,6 +34,9 @@ import type {
   ArchivedWorkspaceDeleteValue,
   ArchivedWorkspaceRegistrationDeleteRequest,
   ArchivedWorkspaceRegistrationDeleteValue,
+  AutoCleanupSettingsPatch,
+  AutoCleanupSettingsUpdateValue,
+  AutoCleanupSettingsView,
 } from '../types.ts'
 
 export { ArchivedSessionsStore } from './store.ts'
@@ -57,6 +60,11 @@ interface MountedArchivedSessionsRemote {
     deleteWorkspaceRegistration(
       request: ArchivedWorkspaceRegistrationDeleteRequest,
     ): Promise<RemoteResult<ArchivedWorkspaceRegistrationDeleteValue>>
+    /** Optional on older Hosts that predate auto-cleanup settings. */
+    getCleanupSettings?(): Promise<RemoteResult<AutoCleanupSettingsView>>
+    updateCleanupSettings?(
+      request: AutoCleanupSettingsPatch,
+    ): Promise<RemoteResult<AutoCleanupSettingsUpdateValue>>
   }
 }
 
@@ -85,7 +93,15 @@ const ArchivedSessionsSectionPlugin = {
       delete: request => mounted.archivedSessions.delete(request),
       deleteWorkspace: request => mounted.archivedSessions.deleteWorkspace(request),
       deleteWorkspaceRegistration: request => mounted.archivedSessions.deleteWorkspaceRegistration(request),
+      ...(typeof mounted.archivedSessions.getCleanupSettings === 'function'
+        ? { getCleanupSettings: () => mounted.archivedSessions.getCleanupSettings!() }
+        : {}),
+      ...(typeof mounted.archivedSessions.updateCleanupSettings === 'function'
+        ? { updateCleanupSettings: request => mounted.archivedSessions.updateCleanupSettings!(request) }
+        : {}),
     })
+
+    void store.loadCleanupSettings()
 
     // Realtime sync: the workspace runtime already folds
     // `host/archived-sessions-changed` into its list snapshot, so a workspace

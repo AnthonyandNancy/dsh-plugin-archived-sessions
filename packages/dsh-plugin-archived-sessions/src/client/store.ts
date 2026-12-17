@@ -33,6 +33,10 @@ import type {
   ArchivedWorkspaceDeleteValue,
   ArchivedWorkspaceRegistrationDeleteRequest,
   ArchivedWorkspaceRegistrationDeleteValue,
+  AutoCleanupSettings,
+  AutoCleanupSettingsPatch,
+  AutoCleanupSettingsUpdateValue,
+  AutoCleanupSettingsView,
 } from '../types.ts'
 
 export type ArchivedSort = 'lastActivity' | 'createdAt'
@@ -59,6 +63,20 @@ export interface ArchivedSessionsState {
   readonly hydrating: boolean
   /** Failure of the last `details` request, kept separate from the list error. */
   readonly detailsError: string | null
+  /** Auto-cleanup settings as loaded from the Host; null until loaded/unavailable. */
+  readonly cleanupSettings: AutoCleanupSettings | null
+  /** Load/save lifecycle for the auto-cleanup form. */
+  readonly cleanupStatus: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
+  /** User-facing failure from the last cleanup settings load/save. */
+  readonly cleanupError: string | null
+  /** True while a cleanup settings save is in flight. */
+  readonly cleanupSaving: boolean
+  /** Whether Host settings/timestamps persist across restarts. */
+  readonly cleanupPersistent: boolean
+  /** Whether archived timestamps persist across restarts. */
+  readonly archiveTimesPersistent: boolean
+  /** Next scheduled cleanup instant (epoch ms), or null while unscheduled. */
+  readonly nextCleanupAt: number | null
 }
 
 /** Minimal structural Remote face used by the store (avoids a hard import of generated d.ts here). */
@@ -71,6 +89,11 @@ export interface ArchivedSessionsRemote {
   deleteWorkspaceRegistration(
     request: ArchivedWorkspaceRegistrationDeleteRequest,
   ): Promise<RemoteResult<ArchivedWorkspaceRegistrationDeleteValue>>
+  /** Optional so a client can still talk to an older Host without these endpoints. */
+  getCleanupSettings?(): Promise<RemoteResult<AutoCleanupSettingsView>>
+  updateCleanupSettings?(
+    request: AutoCleanupSettingsPatch,
+  ): Promise<RemoteResult<AutoCleanupSettingsUpdateValue>>
 }
 
 /**
@@ -92,6 +115,13 @@ const INITIAL_STATE: ArchivedSessionsState = {
   capabilities: { restore: 'unsupported', delete: 'unsupported', workspaceDelete: 'unsupported' },
   hydrating: false,
   detailsError: null,
+  cleanupSettings: null,
+  cleanupStatus: 'idle',
+  cleanupError: null,
+  cleanupSaving: false,
+  cleanupPersistent: false,
+  archiveTimesPersistent: false,
+  nextCleanupAt: null,
 }
 
 export class ArchivedSessionsStore {
@@ -259,6 +289,62 @@ export class ArchivedSessionsStore {
     throw error
   }
 
+  /**
+   * Load the auto-cleanup settings view from the Host. A missing endpoint
+   * (older Host) is a capability gap rather than a page error: the rest of
+   * the archived-sessions manager keeps working unchanged.
+   */
+  async loadCleanupSettings(): Promise<void> {
+    if (typeof this.remote.getCleanupSettings !== 'function') {
+      this.state = { ...this.state, cleanupStatus: 'unavailable', cleanupError: null }
+      this.emit()
+      return
+    }
+    this.state = { ...this.state, cleanupStatus: 'loading', cleanupError: null }
+    this.emit()
+    try {
+      const result = await this.remote.getCleanupSettings()
+      if (!result.ok) throw new Error(result.error.message)
+      this.applyCleanupView(result.value)
+    } catch (error: unknown) {
+      this.state = {
+        ...this.state,
+        cleanupStatus: 'error',
+        cleanupError: error instanceof Error ? error.message : String(error),
+      }
+    } finally {
+      this.emit()
+    }
+  }
+
+  /**
+   * Save one partial auto-cleanup settings update through the Host. The draft
+   * stays in the component; this store only mirrors accepted Host state.
+   */
+  async saveCleanupSettings(patch: AutoCleanupSettingsPatch): Promise<void> {
+    if (typeof this.remote.updateCleanupSettings !== 'function') {
+      this.state = { ...this.state, cleanupStatus: 'unavailable', cleanupError: null }
+      this.emit()
+      throw new Error('cleanup settings are unavailable on this Host')
+    }
+    if (this.state.cleanupSaving) throw new Error('cleanup settings save is already in progress')
+    this.state = { ...this.state, cleanupSaving: true, cleanupError: null }
+    this.emit()
+    try {
+      const result = await this.remote.updateCleanupSettings(patch)
+      if (!result.ok) throw new Error(result.error.message)
+      if ('code' in result.value) throw new Error(result.value.message)
+      this.applyCleanupView(result.value)
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.state = { ...this.state, cleanupError: message }
+      throw error
+    } finally {
+      this.state = { ...this.state, cleanupSaving: false }
+      this.emit()
+    }
+  }
+
   /** Drop every item that belongs to one workspace group. */
   removeByWorkspace(workspaceId: string | undefined): void {
     const belongs = (item: ArchivedSessionItem): boolean =>
@@ -326,6 +412,19 @@ export class ArchivedSessionsStore {
         detailsLoaded: true,
       }
     })
+  }
+
+  /** Apply an accepted Host cleanup view to local state. */
+  private applyCleanupView(view: AutoCleanupSettingsView): void {
+    this.state = {
+      ...this.state,
+      cleanupSettings: view.settings,
+      cleanupStatus: 'ready',
+      cleanupError: null,
+      cleanupPersistent: view.persistent,
+      archiveTimesPersistent: view.archiveTimes === 'persistent',
+      nextCleanupAt: view.nextRunAt ?? null,
+    }
   }
 
   /** Drop cached hydration for one id (restored or deleted rows). */

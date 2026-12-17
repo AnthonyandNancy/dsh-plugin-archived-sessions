@@ -7,6 +7,9 @@
   },
   "files": [
     "src/index.ts",
+    "src/host/archive-time-store.ts",
+    "src/host/auto-cleanup.ts",
+    "src/host/cleanup-settings.ts",
     "src/host/compat/restore.ts",
     "src/host/session-log.ts",
     "src/host/workspace-registration.ts",

@@ -701,3 +701,97 @@ test('a restored row drops its folded details with the row', async () => {
   await again.loadDetails(['session-0'])
   assert.deepEqual(relisted.detailsRequests(), [['session-0']])
 })
+
+test('cleanup settings: loading a Host view populates settings and next run time', async () => {
+  const remote = makeRemote({
+    getCleanupSettings: async () => ({
+      ok: true,
+      value: {
+        settings: { enabled: true, dailyTime: '04:30', maxAgeDays: 14 },
+        persistent: true,
+        archiveTimes: 'persistent',
+        nextRunAt: 1_800_000_000_000,
+      },
+    }),
+  })
+  const store = new ArchivedSessionsStore(remote)
+  await store.loadCleanupSettings()
+  const state = store.getSnapshot()
+  assert.equal(state.cleanupStatus, 'ready')
+  assert.deepEqual(state.cleanupSettings, { enabled: true, dailyTime: '04:30', maxAgeDays: 14 })
+  assert.equal(state.cleanupPersistent, true)
+  assert.equal(state.archiveTimesPersistent, true)
+  assert.equal(state.nextCleanupAt, 1_800_000_000_000)
+})
+
+test('cleanup settings: missing Host endpoint degrades to unavailable without throwing', async () => {
+  const store = new ArchivedSessionsStore(makeRemote())
+  await store.loadCleanupSettings()
+  const state = store.getSnapshot()
+  assert.equal(state.cleanupStatus, 'unavailable')
+  assert.equal(state.cleanupSettings, null)
+  await assert.rejects(
+    () => store.saveCleanupSettings({ enabled: true }),
+    /unavailable on this Host/,
+  )
+})
+
+test('cleanup settings: save sends a patch and applies the accepted Host view', async () => {
+  const patches: unknown[] = []
+  const remote = makeRemote({
+    getCleanupSettings: async () => ({
+      ok: true,
+      value: {
+        settings: { enabled: false, dailyTime: '03:00', maxAgeDays: 30 },
+        persistent: false,
+        archiveTimes: 'memory',
+      },
+    }),
+    updateCleanupSettings: async (patch) => {
+      patches.push(patch)
+      return {
+        ok: true,
+        value: {
+          settings: { enabled: true, dailyTime: '03:00', maxAgeDays: 7 },
+          persistent: false,
+          archiveTimes: 'memory',
+          nextRunAt: 1_800_000_100_000,
+        },
+      }
+    },
+  })
+  const store = new ArchivedSessionsStore(remote)
+  await store.loadCleanupSettings()
+  await store.saveCleanupSettings({ enabled: true, maxAgeDays: 7 })
+  const state = store.getSnapshot()
+  assert.deepEqual(patches, [{ enabled: true, maxAgeDays: 7 }])
+  assert.deepEqual(state.cleanupSettings, { enabled: true, dailyTime: '03:00', maxAgeDays: 7 })
+  assert.equal(state.cleanupSaving, false)
+  assert.equal(state.nextCleanupAt, 1_800_000_100_000)
+})
+
+test('cleanup settings: invalid Host response rejects and preserves the previous settings', async () => {
+  const remote = makeRemote({
+    getCleanupSettings: async () => ({
+      ok: true,
+      value: {
+        settings: { enabled: true, dailyTime: '03:00', maxAgeDays: 30 },
+        persistent: true,
+        archiveTimes: 'persistent',
+      },
+    }),
+    updateCleanupSettings: async () => ({
+      ok: true,
+      value: { code: 'cleanup-settings-invalid', message: 'dailyTime must use 24-hour HH:mm format' },
+    }),
+  })
+  const store = new ArchivedSessionsStore(remote)
+  await store.loadCleanupSettings()
+  await assert.rejects(
+    () => store.saveCleanupSettings({ dailyTime: '99:99' }),
+    /HH:mm/,
+  )
+  const state = store.getSnapshot()
+  assert.deepEqual(state.cleanupSettings, { enabled: true, dailyTime: '03:00', maxAgeDays: 30 })
+  assert.equal(state.cleanupError, 'dailyTime must use 24-hour HH:mm format')
+})

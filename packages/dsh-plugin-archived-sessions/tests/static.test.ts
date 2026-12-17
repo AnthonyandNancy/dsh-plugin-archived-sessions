@@ -227,11 +227,27 @@ test('restore / capabilities / workspace-delete wire types are present in the bu
   assert.match(dts, /workspaceDelete: 'native' \| 'unsupported'/)
 })
 
-test('Host Remote source declares all six archived-session endpoints', () => {
+test('Host Remote source declares all archived-session endpoints', () => {
   const hostSource = readFileSync(join(SRC_ROOT, 'index.ts'), 'utf8')
-  for (const method of ['list', 'details', 'restore', 'delete', 'deleteWorkspace', 'deleteWorkspaceRegistration']) {
+  for (const method of ['list', 'details', 'restore', 'delete', 'deleteWorkspace', 'deleteWorkspaceRegistration', 'getCleanupSettings', 'updateCleanupSettings']) {
     assert.match(hostSource, new RegExp(`@Remote\\(['"]${method}['"]\\)`), `Host source is missing @Remote('${method}')`)
   }
+})
+
+test('auto cleanup never polls with setInterval', () => {
+  for (const { path, text } of sources) {
+    if (/\bsetInterval\s*\(/u.test(text)) {
+      assert.fail(`${path}: auto cleanup must use one-shot setTimeout, not setInterval`)
+    }
+  }
+})
+
+test('auto cleanup reuses deleteOne and declares the settings UI', () => {
+  const hostSource = readFileSync(join(SRC_ROOT, 'index.ts'), 'utf8')
+  assert.match(hostSource, /deleteSession:\s*async sessionId => \{ await this\.deleteOne\(SessionId\(sessionId\)\) \}/)
+  assert.match(sectionSource, /autoCleanupTitle/)
+  assert.match(sectionSource, /store\.saveCleanupSettings\(/)
+  assert.match(sectionSource, /AUTO_CLEANUP_AGE_CHOICES/)
 })
 
 test('workspace delete is rendered at the group header and hidden during search', () => {

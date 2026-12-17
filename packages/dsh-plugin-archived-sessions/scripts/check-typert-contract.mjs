@@ -13,10 +13,17 @@ const REQUIRED_ENDPOINTS = [
   'delete',
   'deleteWorkspace',
   'deleteWorkspaceRegistration',
+  'getCleanupSettings',
+  'updateCleanupSettings',
 ]
 const ARTIFACTS = {
   host: 'lib/typert.host.js',
   remote: 'lib/typert.remote-client.js',
+}
+const CLEANUP_VIEW = {
+  settings: { enabled: false, dailyTime: '03:00', maxAgeDays: 30 },
+  persistent: true,
+  archiveTimes: 'persistent',
 }
 const RESULT_VALUES = {
   'archivedSessions/list': [{ items: [], capabilities: { restore: 'native', delete: 'native', workspaceDelete: 'native' } }],
@@ -25,6 +32,8 @@ const RESULT_VALUES = {
   'archivedSessions/delete': [{ deleted: true }],
   'archivedSessions/deleteWorkspace': [{ deleted: true, deletedCount: 0 }],
   'archivedSessions/deleteWorkspaceRegistration': [{ deleted: true, workspaceId: 'workspace-1' }],
+  'archivedSessions/getCleanupSettings': [CLEANUP_VIEW],
+  'archivedSessions/updateCleanupSettings': [CLEANUP_VIEW],
 }
 const DOMAIN_ERRORS = {
   'archivedSessions/restore': [
@@ -43,6 +52,9 @@ const DOMAIN_ERRORS = {
   'archivedSessions/deleteWorkspaceRegistration': [
     { code: 'workspace-not-found', message: 'missing' },
     { code: 'workspace-registration-delete-unsupported', message: 'unsupported' },
+  ],
+  'archivedSessions/updateCleanupSettings': [
+    { code: 'cleanup-settings-invalid', message: 'invalid' },
   ],
 }
 
